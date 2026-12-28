@@ -1,15 +1,27 @@
-FROM ghcr.io/kwitsch/docker-buildimage:main AS build-env
+# syntax=docker/dockerfile:1
 
-ADD src .
-WORKDIR /builddir/entrypoint
-RUN gobuild.sh -o entrypoint
-WORKDIR /builddir/healthcheck
-RUN gobuild.sh -o healthcheck
+# Runs on the build machine and cross-compiles, so no emulation is needed.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+
+ARG TARGETOS TARGETARCH TARGETVARIANT
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
 FROM scratch
-COPY --from=build-env /builddir/entrypoint/entrypoint /entrypoint
-COPY --from=build-env /builddir/healthcheck/healthcheck /healthcheck
+
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /out/entrypoint /out/healthcheck /
+
+USER 65534:65534
+EXPOSE 80
 
 ENTRYPOINT ["/entrypoint"]
 
-HEALTHCHECK --interval=30s --timeout=30s --start-period=30s --retries=3 CMD [ "/healthcheck" ]
+HEALTHCHECK --interval=30s --timeout=15s --start-period=30s --start-interval=2s --retries=3 CMD ["/healthcheck"]

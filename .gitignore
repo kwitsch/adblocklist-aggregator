@@ -1,2 +1,4 @@
 Test/
-src/entrypoint/entrypoint.exe
+/entrypoint
+/healthcheck
+*.exe
